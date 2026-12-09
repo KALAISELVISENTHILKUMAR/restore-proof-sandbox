@@ -36,3 +36,19 @@ selection, staging and verification. Time is measured locally from selection
 through verification and rename; it does not predict a real system's RTO. The
 whole drill stays in an auto-cleaned temp directory. Versioned recovery does not
 resume a crashed process, verify signed manifests or preserve OS metadata.
+
+## Verify a staged local restore, without writing to it
+
+Use `python3 verify_workspace.py AUTHORIZED_STAGE TRUSTED_MANIFEST.json` where the manifest is a JSON object from canonical relative POSIX paths to lowercase SHA-256 hashes independently captured from known-good files. Choose a stable directory you own or are authorized to read, and freeze changes during each scan. Example with disposable local data:
+
+```sh
+demo=$(mktemp -d)
+mkdir "$demo/restored"
+printf 'restored test bytes\n' > "$demo/restored/demo.txt"
+python3 -c 'from hashlib import sha256; from pathlib import Path; import json,sys; print(json.dumps({"demo.txt": sha256(Path(sys.argv[1]).read_bytes()).hexdigest()}))' "$demo/restored/demo.txt" > "$demo/manifest.json"
+printf 'scan\n' | python3 verify_workspace.py "$demo/restored" "$demo/manifest.json" --on-request
+```
+
+Expect verified. An edited file reports hash_mismatch, and an absent expected file reports missing. Symlinks, non-regular files and over-limit data are not accepted as evidence. The verifier reads at most 64 listed files of 8 MiB each, with a 64 KiB manifest cap. It only audits listed names: it does not discover unexpected files, verify a signature or metadata, restore anything, establish RTO/RPO, or publish data. The original sandbox still never reads user data.
+
+With --on-request each scan command returns immediately in a live pipe after reading current bytes; the manifest is fixed until a restart and verdicts are in the JSON. Without it, differences exit 1, valid success exits 0 and initialization errors exit 2. Do not use with a concurrently changing or hostile directory; reads across multiple files are not a filesystem snapshot.
